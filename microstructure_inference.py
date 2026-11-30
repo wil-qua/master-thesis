@@ -34,8 +34,9 @@ from sh_reference import RegularizedSHBaseline
 from dataset import build_6_zone_sampling_pools
 
 
-n_input_dwi = 30
-suffix = "_new"
+N_INPUT_DIRS = 15
+model_path = "Models/model_A_best.pth"
+suffix = f"_{N_INPUT_DIRS}dir"
 # ===========================================================
 # 1. INFERENCE HILFSFUNKTIONEN (Sliding Window Stitching)
 # ===========================================================
@@ -287,9 +288,8 @@ def main():
         bvals, bvecs, config.B0_THRESHOLD, config.MIN_DWI_B, config.MAX_DWI_B
     )
     rng = np.random.RandomState(42)
+    max_available_targets = len(sampler.dwi_indices) - N_INPUT_DIRS
     
-    # Fester Split: 30er Input-Pool und 60 feste Targets (von insgesamt 90 DWIs)
-    max_available_targets = 60
     print(f"Insgesamt {len(sampler.global_dwi_indices)} DWIs in der Schale -> Nutze {n_input_dwi} als Input und feste {max_available_targets} als Targets.")
 
     # 1. Einmalig den Basis-Split (30 Input-Pool / 60 feste Targets) ziehen
@@ -297,7 +297,7 @@ def main():
         num_targets=max_available_targets, 
         plot=False, 
         rng=rng, 
-        n_dwi=30, 
+        n_dwi=N_INPUT_DIRS, 
         p_b0_target=0.0
     )
 
@@ -370,7 +370,6 @@ def main():
 
     # 4. Rekonstruktion 1: U-Net (Model A)
     print("\nStarte U-Net Rekonstruktion...")
-    model_path = "Models/model_A_best_20261105.pth"
     state_dict = torch.load(model_path, map_location=device)
     use_skip_film = any(k.startswith("meta_mlp1") for k in state_dict.keys())
     model = ModelA_FlexibleSR(meta_dim=14, use_skip_film=use_skip_film).to(device)

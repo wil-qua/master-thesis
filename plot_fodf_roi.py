@@ -7,7 +7,7 @@ from dipy.core.sphere import Sphere
 from dipy.reconst.shm import sh_to_sf
 
 # --- 1. Pfade & Mittelpunkt im Centrum semiovale anpassen ---
-suffix = "_old"
+suffix = "_new"
 
 FA_GT     = f"Results/FA_GT{suffix}.nii.gz"
 FA_UNET   = f"Results/FA_UNet{suffix}.nii.gz"

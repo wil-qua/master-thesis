@@ -21,6 +21,8 @@ from microstructure_inference import (
 )
 from spatial_only_model import Model_SpatialOnlySR
 
+N_INPUT_DIRS = 30
+suffix = f"_{N_INPUT_DIRS}dir"
 
 @torch.no_grad()
 def predict_volume_spatial_only(
@@ -121,7 +123,7 @@ def main():
     )
     rng = np.random.RandomState(42)
     sample_spec = sampler.sample(
-        num_targets=60, plot=False, rng=rng, n_dwi=30, p_b0_target=0.0
+        num_targets=90-N_INPUT_DIRS, plot=False, rng=rng, n_dwi=N_INPUT_DIRS, p_b0_target=0.0
     )
 
     b0_full = full_data[..., sampler.global_b0_indices]
@@ -159,7 +161,7 @@ def main():
     model.load_state_dict(torch.load(MODEL_PATH, map_location=device))
     print(f"Modell geladen: {MODEL_PATH}")
 
-    print("\nStarte Spatial-Only Inferenz (30 Input-Richtungen, 50% Overlap, sin^2)...")
+    print(f"\nStarte Spatial-Only Inferenz ({N_INPUT_DIRS} Input-Richtungen, 50% Overlap, sin^2)...")
     hr_dwi_spatial30 = predict_volume_spatial_only(
         model=model,
         lr_dwi=lr_dwi_in30,
@@ -203,13 +205,23 @@ def main():
     dti_spatial30 = compute_dipy_microstructure(hr_dwi_spatial30_phys, hr_b0_gt_phys, bvals_30, bvecs_30, b0_bvals, hr_mask)
 
     # 7. CSD-fODFs (sh_order=4, feste Response Function aus HR-GT 90)
-    gtab_90 = gradient_table(np.concatenate([b0_bvals, bvals_90]), np.vstack([b0_bvecs, bvecs_90]))
-    gtab_30 = gradient_table(np.concatenate([b0_bvals, bvals_30]), np.vstack([b0_bvecs, bvecs_30]))
+    gtab_90 = gradient_table(
+    bvals=np.concatenate([b0_bvals, bvals_90]),
+    bvecs=np.vstack([b0_bvecs, bvecs_90]),
+    )
+    gtab_30 = gradient_table(
+        bvals=np.concatenate([b0_bvals, bvals_30]),
+        bvecs=np.vstack([b0_bvecs, bvecs_30]),
+    )
 
     vol_gt90 = np.clip(np.concatenate([hr_b0_gt_phys, hr_dwi_gt90_phys], axis=-1), 0.0, None)
     vol_gt30 = np.clip(np.concatenate([hr_b0_gt_phys, hr_dwi_in30_phys], axis=-1), 0.0, None)
-    vol_trilin30 = np.clip(np.concatenate([hr_b0_gt_phys, hr_dwi_trilin30_phys], axis=-1), 0.0, None)
     vol_spatial30 = np.clip(np.concatenate([hr_b0_gt_phys, hr_dwi_spatial30_phys], axis=-1), 0.0, None)
+    vol_trilin30 = np.clip(np.concatenate([hr_b0_gt_phys, hr_dwi_trilin30_phys], axis=-1), 0.0, None)
+    nib.save(
+        nib.Nifti1Image(vol_trilin30.astype(np.float32), affine),
+        f"Results/SpatialOnly/DSI_LR_Trilinear{suffix}.nii.gz",
+    )
 
     print("\nSchätze feste Response Function auf HR-GT (90 Richtungen)...")
     response_gt90, ratio = auto_response_ssst(gtab_90, vol_gt90, roi_radii=10, fa_thr=0.7)
@@ -222,21 +234,24 @@ def main():
     fodf_spatial30 = compute_fodf(vol_spatial30, gtab_30, hr_mask, response_gt90, sh_order=sh_order)
 
     results = [
-        ("HR-GT (30 Dir, Obergrenze)", dti_gt30, fodf_gt30),
-        ("LR-Trilinear (30 Dir)", dti_trilin30, fodf_trilin30),
-        ("Spatial-Only (30 Dir)", dti_spatial30, fodf_spatial30),
+        (f"HR-GT ({N_INPUT_DIRS} Dir, Obergrenze)", dti_gt30, fodf_gt30),
+        (f"LR-Trilinear ({N_INPUT_DIRS} Dir)", dti_trilin30, fodf_trilin30),
+        (f"Spatial-Only ({N_INPUT_DIRS} Dir)", dti_spatial30, fodf_spatial30),
     ]
 
     # Optional: Model A (60 Dir) aus Results/DWI_UNet.nii.gz direkt mit einreihen
-    unet_path = "Results/DWI_UNet.nii.gz"
+    unet_path = f"Results/DWI_UNet{suffix}.nii.gz"
     if os.path.exists(unet_path):
-        print("\nLade vorhandenes Model A (Results/DWI_UNet.nii.gz) für direkten 90-Dir-GT-Vergleich...")
+        print(f"\nLade vorhandenes Model A (Results/DWI_UNet{suffix}.nii.gz) für direkten 90-Dir-GT-Vergleich...")
         hr_dwi_unet_phys = np.asanyarray(nib.load(unet_path).dataobj, dtype=np.float32)
-        gtab_60 = gradient_table(np.concatenate([b0_bvals, bvals_60]), np.vstack([b0_bvecs, bvecs_60]))
+        gtab_60 = gradient_table(
+            bvals=np.concatenate([b0_bvals, bvals_60]),
+            bvecs=np.vstack([b0_bvecs, bvecs_60]),
+        )
         vol_unet = np.clip(np.concatenate([hr_b0_gt_phys, hr_dwi_unet_phys], axis=-1), 0.0, None)
         dti_unet = compute_dipy_microstructure(hr_dwi_unet_phys, hr_b0_gt_phys, bvals_60, bvecs_60, b0_bvals, hr_mask)
         fodf_unet = compute_fodf(vol_unet, gtab_60, hr_mask, response_gt90, sh_order=sh_order)
-        results.append(("Model A (60 infer. Dir)", dti_unet, fodf_unet))
+        results.append((f"Model A ({90-N_INPUT_DIRS} infer. Dir)", dti_unet, fodf_unet))
 
     # Optional: Spatial-Only über alle 90 LR-Richtungen als Referenz
     if RUN_90_DIR_REFERENCE:
@@ -263,9 +278,9 @@ def main():
         nib.save(nib.Nifti1Image(fodf_spatial90, affine), "Results/SpatialOnly/fODF_SpatialOnly_90.nii.gz")
 
     # 8. Quantitative Auswertung
-    print("\n================ SIGNAL MAE (30 Input-Richtungen, normiert) ================")
-    print(f"LR-Trilinear (30 Dir) : {compute_masked_mae(hr_dwi_trilin30, hr_dwi_in30, hr_mask):.5f}")
-    print(f"Spatial-Only (30 Dir) : {compute_masked_mae(hr_dwi_spatial30, hr_dwi_in30, hr_mask):.5f}")
+    print(f"\n================ SIGNAL MAE ({N_INPUT_DIRS} Input-Richtungen, normiert) ================")
+    print(f"LR-Trilinear ({N_INPUT_DIRS} Dir) : {compute_masked_mae(hr_dwi_trilin30, hr_dwi_in30, hr_mask):.5f}")
+    print(f"Spatial-Only ({N_INPUT_DIRS} Dir) : {compute_masked_mae(hr_dwi_spatial30, hr_dwi_in30, hr_mask):.5f}")
 
     wm = hr_mask & (dti_gt90["FA"] > 0.4)
     print("\n================ MIKROSTRUKTUR MAE vs. HR-GT (90 RICHTUNGEN) ================")
@@ -280,10 +295,10 @@ def main():
     print("=============================================================================")
 
     # NIfTI-Export für Visualisierung
-    nib.save(nib.Nifti1Image(dti_spatial30["FA"].astype(np.float32), affine), "Results/SpatialOnly/FA_SpatialOnly_30.nii.gz")
-    nib.save(nib.Nifti1Image(dti_spatial30["MD"].astype(np.float32), affine), "Results/SpatialOnly/MD_SpatialOnly_30.nii.gz")
-    nib.save(nib.Nifti1Image(fodf_spatial30, affine), "Results/SpatialOnly/fODF_SpatialOnly_30.nii.gz")
-    nib.save(nib.Nifti1Image(hr_dwi_spatial30_phys.astype(np.float32), affine), "Results/SpatialOnly/DWI_SpatialOnly_30.nii.gz")
+    nib.save(nib.Nifti1Image(dti_spatial30["FA"].astype(np.float32), affine), "Results/SpatialOnly/FA_SpatialOnly_15dir.nii.gz")
+    nib.save(nib.Nifti1Image(dti_spatial30["MD"].astype(np.float32), affine), "Results/SpatialOnly/MD_SpatialOnly_15dir.nii.gz")
+    nib.save(nib.Nifti1Image(fodf_spatial30, affine), "Results/SpatialOnly/fODF_SpatialOnly_15dir.nii.gz")
+    nib.save(nib.Nifti1Image(hr_dwi_spatial30_phys.astype(np.float32), affine), "Results/SpatialOnly/DWI_SpatialOnly_15dir.nii.gz")
     print("\nErgebnisse gespeichert unter: Results/SpatialOnly/")
 
 
