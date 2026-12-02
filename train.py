@@ -129,7 +129,7 @@ class ModelA_FlexibleSR(nn.Module): # schaue nach, was best practice / standard 
             self.mod_conv2 = nn.Conv3d(32, 32, kernel_size=1)
 
         # --- Encoder ---
-        self.init_conv = nn.Conv3d(1, 16, kernel_size=3, padding=1)
+        self.init_conv = nn.Conv3d(1, 16, kernel_size=3, padding=1)  # in_channels=1 statt 35 getrennte Eingangskanäle => weight sharing über alle Eingabemessungen und Kontraste
         self.enc1 = nn.Sequential(ResBlock3D(16), ResBlock3D(16))
         
         self.down1 = nn.Conv3d(16, 32, kernel_size=3, stride=2, padding=1)
@@ -148,19 +148,19 @@ class ModelA_FlexibleSR(nn.Module): # schaue nach, was best practice / standard 
         self.bottleneck_fuse = nn.Conv3d(128, 64, kernel_size=1)
 
         # --- Decoder ---
-        # 64 (von unten) + 32 (b0 Skala 2) + 32 (DWI Skip Skala 2) = 128
+        # Stufe 16^3: 64 (von unten) + 32 (b0 Skala 2) + 32 (DWI Skip Skala 2) = 128
         self.dec2_conv = nn.Conv3d(128, 32, kernel_size=3, padding=1)
         self.dec2 = nn.Sequential(ResBlock3D(32), ResBlock3D(32))
         
-        # 32 (von unten) + 16 (b0 Skala 1) + 16 (DWI Skip Skala 1) = 64
+        # Stufe 32^3: 32 (von unten) + 16 (b0 Skala 1) + 16 (DWI Skip Skala 1) = 64
         self.dec1_conv = nn.Conv3d(64, 16, kernel_size=3, padding=1)
         self.dec1 = nn.Sequential(ResBlock3D(16), ResBlock3D(16))
 
         # --- Upsampling Head, um von LR zu HR zu kommen ---
         self.head_conv = nn.Sequential(
-            nn.Conv3d(16, 8, kernel_size=3, padding=1),
+            nn.Conv3d(16, 8, kernel_size=3, padding=1), # 3x3x3 convolution (16 -> 8 channels)
             nn.SiLU(),
-            nn.Conv3d(8, 1, kernel_size=3, padding=1)
+            nn.Conv3d(8, 1, kernel_size=3, padding=1)   # final 3x3x3 output convolution (8 -> 1 channel)
         )
 
     def upsample_trilinear(self, x):
@@ -251,13 +251,15 @@ class ModelA_FlexibleSR(nn.Module): # schaue nach, was best practice / standard 
             skip2 = self.masked_average(e2.view(B, N_max, 32, D//2, H//2, W//2), valid_mask_dwi)
 
         # --- 4. Decoder & b0-Fusion ---
-        d2 = self.upsample_trilinear(u_fused)
-        d2 = torch.cat([d2, b0_feat_2, skip2], dim=1) 
-        d2 = self.dec2(self.dec2_conv(d2))
+        # --- 16^3 Stage ---
+        d2 = self.upsample_trilinear(u_fused)           # Upsampled features (8^3 -> 16^3)
+        d2 = torch.cat([d2, b0_feat_2, skip2], dim=1)   # concat (64 + 32 + 32 = 128 Kanäle)
+        d2 = self.dec2(self.dec2_conv(d2))              # 3x3x3-Conv (128 -> 32) + 2x ResBlock3D
         
-        d1 = self.upsample_trilinear(d2)
-        d1 = torch.cat([d1, b0_feat_1, skip1], dim=1)
-        d1 = self.dec1(self.dec1_conv(d1))
+        # --- 32^3 Stage ---
+        d1 = self.upsample_trilinear(d2)                # Upsampled features (16^3 -> 32^3)
+        d1 = torch.cat([d1, b0_feat_1, skip1], dim=1)   # concat (32 + 16 + 16 = 64 Kanäle)
+        d1 = self.dec1(self.dec1_conv(d1))              # 3x3x3-Conv (64 -> 16) + 2x ResBlock3D
 
         # --- 5. Upsampling Head ---
         out = self.upsample_trilinear(d1)
