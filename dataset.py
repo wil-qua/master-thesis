@@ -525,8 +525,12 @@ def release_subject_memmap_pages(subjects_cache):
             if mapping is None or mapping.closed:
                 continue
 
+            madv_flag = getattr(mmap, "MADV_PAGEOUT", getattr(mmap, "MADV_DONTNEED", None))
+            if madv_flag is None:
+                continue
+
             try:
-                mapping.madvise(mmap.MADV_PAGEOUT)
+                mapping.madvise(madv_flag)
                 released += 1
 
             except (OSError, ValueError) as e:
@@ -711,11 +715,14 @@ def generate_and_augment_lr_patch(
 
     # --- 2. DEGRADATION (Blur + Subsampling) ---
     sigma_spatial = [sigma, sigma, sigma, 0.0]
-    blurred_patch = gaussian_filter(hr_patch, sigma=sigma_spatial)  # Weichzeichner/Tiefpassfilter, Monai bietet hier GaussianSmoothd für räumlichen Gauß-Blur.
-    lr_patch = blurred_patch[::downscale_factor, ::downscale_factor, ::downscale_factor, :]
+    if downscale_factor > 1:
+        blurred_patch = gaussian_filter(hr_patch, sigma=sigma_spatial)  # Weichzeichner/Tiefpassfilter, Monai bietet hier GaussianSmoothd für räumlichen Gauß-Blur.
+        lr_patch = blurred_patch[::downscale_factor, ::downscale_factor, ::downscale_factor, :]
+    else:
+        lr_patch = hr_patch.copy()
 
     # --- 3. PHYSICALLY REALISTIC dMRI NOISE (Rician Noise statt Clipped Gaussian) ---
-    if noise_std > 0:
+    if downscale_factor > 1 and noise_std > 0:
         # Optional wie in MONAI (sample_std=True): Rauschstärke zufällig zwischen 0 und noise_std ziehen
         current_std = np.random.uniform(0.0, noise_std)
         
