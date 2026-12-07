@@ -34,7 +34,8 @@ from sh_reference import RegularizedSHBaseline
 from dataset import build_6_zone_sampling_pools
 
 
-N_INPUT_DIRS = 15
+N_INPUT_DIRS = 30
+n_input_dwi = N_INPUT_DIRS
 model_path = "Models/model_A_best.pth"
 suffix = f"_{N_INPUT_DIRS}dir"
 # ===========================================================
@@ -288,7 +289,7 @@ def main():
         bvals, bvecs, config.B0_THRESHOLD, config.MIN_DWI_B, config.MAX_DWI_B
     )
     rng = np.random.RandomState(42)
-    max_available_targets = len(sampler.dwi_indices) - N_INPUT_DIRS
+    max_available_targets = len(sampler.global_dwi_indices) - N_INPUT_DIRS
     
     print(f"Insgesamt {len(sampler.global_dwi_indices)} DWIs in der Schale -> Nutze {n_input_dwi} als Input und feste {max_available_targets} als Targets.")
 
