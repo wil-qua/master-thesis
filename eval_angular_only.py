@@ -1,4 +1,13 @@
-# eval_angular_only.py
+"""
+eval_angular_only.py
+
+Evaluiert die reine Winkel-Super-Resolution (Model_AngularOnlySR, HR -> HR ohne räumliche Skalierung):
+1. Teilt die 90 HR-Richtungen deterministisch (RandomState(42)) in Eingabe- (15/30) und Zielrichtungen (75/60) auf.
+2. Synthetisiert die fehlenden HR-Zielrichtungen per Sliding-Window (32^3, Stride 16, 3D-Sinus-Gewichtung).
+3. Berechnet DTI-Metriken (FA, MD) und CSD-fODFs (sh_order=4, feste Response Function aus 90-Dir-HR-GT).
+4. Gibt die MAE-Werte (Signal, FA Brain/WM, MD, fODF) gegen die 90-Dir-HR-GT aus und speichert NIfTIs unter Results/AngularOnly/.
+"""
+
 import os
 import numpy as np
 import nibabel as nib
@@ -15,13 +24,24 @@ from microstructure_inference import (
     compute_masked_mae,
 )
 from angular_only_model import Model_AngularOnlySR
-from train_angular_only import encode_meta_7d
 
-N_INPUT_DIRS = 15  # 15 oder 30
+N_INPUT_DIRS = 30  # 15 oder 30
 PATCH_SIZE = 32
 STRIDE = 16
 MODEL_PATH = "Models/model_angular_only_best.pth"
 
+def encode_meta_7d(bval: float, bvec: np.ndarray) -> np.ndarray:
+    """7D-Metadaten: [b/3000, gx^2, gy^2, gz^2, gx*gy, gx*gz, gy*gz]."""
+    g = np.asarray(bvec, dtype=np.float32)
+    norm = np.linalg.norm(g)
+    if norm > 1e-6:
+        g = g / norm
+    else:
+        g = np.zeros(3, dtype=np.float32)
+    return np.array(
+        [bval / 3000.0, g[0]**2, g[1]**2, g[2]**2, g[0]*g[1], g[0]*g[2], g[1]*g[2]],
+        dtype=np.float32,
+    )
 
 @torch.no_grad()
 def predict_volume_angular_only(
@@ -77,8 +97,8 @@ def predict_volume_angular_only(
                     end = min(start + target_batch_size, n_tgt)
                     B_t = end - start
 
-                    x_dwi_b = dwi_p.unsqueeze(0).unsqueeze(2).expand(B_t, -1, -1, -1, -1, -1)
-                    x_b0_b = b0_p.unsqueeze(0).unsqueeze(2).expand(B_t, -1, -1, -1, -1, -1)
+                    x_dwi_b = dwi_p.unsqueeze(0).unsqueeze(2).expand(B_t, -1, -1, -1, -1, -1).contiguous()
+                    x_b0_b = b0_p.unsqueeze(0).unsqueeze(2).expand(B_t, -1, -1, -1, -1, -1).contiguous()
 
                     meta_np = np.zeros((B_t, n_in, 14), dtype=np.float32)
                     meta_np[:, :, :7] = in_meta7[None, :, :]
@@ -151,7 +171,7 @@ def main():
     b0_bvals = sample_spec["b0_bvals"]
     b0_bvecs = np.zeros((len(b0_bvals), 3), dtype=np.float32)
 
-    model = Model_AngularOnlySR(base_ch=16, meta_dim=14).to(device)
+    model = Model_AngularOnlySR(meta_dim=14).to(device)
     model.load_state_dict(torch.load(MODEL_PATH, map_location=device))
     print(f"Modell geladen: {MODEL_PATH}")
 
