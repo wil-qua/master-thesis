@@ -21,7 +21,7 @@ from microstructure_inference import (
 )
 from spatial_only_model import Model_SpatialOnlySR
 
-N_INPUT_DIRS = 30
+N_INPUT_DIRS = 15
 suffix = f"_{N_INPUT_DIRS}dir"
 
 @torch.no_grad()
@@ -295,10 +295,10 @@ def main():
     print("=============================================================================")
 
     # NIfTI-Export für Visualisierung
-    nib.save(nib.Nifti1Image(dti_spatial30["FA"].astype(np.float32), affine), "Results/SpatialOnly/FA_SpatialOnly_15dir.nii.gz")
-    nib.save(nib.Nifti1Image(dti_spatial30["MD"].astype(np.float32), affine), "Results/SpatialOnly/MD_SpatialOnly_15dir.nii.gz")
-    nib.save(nib.Nifti1Image(fodf_spatial30, affine), "Results/SpatialOnly/fODF_SpatialOnly_15dir.nii.gz")
-    nib.save(nib.Nifti1Image(hr_dwi_spatial30_phys.astype(np.float32), affine), "Results/SpatialOnly/DWI_SpatialOnly_15dir.nii.gz")
+    nib.save(nib.Nifti1Image(dti_spatial30["FA"].astype(np.float32), affine), f"Results/SpatialOnly/FA_SpatialOnly_{N_INPUT_DIRS}dir.nii.gz")
+    nib.save(nib.Nifti1Image(dti_spatial30["MD"].astype(np.float32), affine), f"Results/SpatialOnly/MD_SpatialOnly_{N_INPUT_DIRS}dir.nii.gz")
+    nib.save(nib.Nifti1Image(fodf_spatial30, affine), f"Results/SpatialOnly/fODF_SpatialOnly_{N_INPUT_DIRS}dir.nii.gz")
+    nib.save(nib.Nifti1Image(hr_dwi_spatial30_phys.astype(np.float32), affine), f"Results/SpatialOnly/DWI_SpatialOnly_{N_INPUT_DIRS}dir.nii.gz")
     print("\nErgebnisse gespeichert unter: Results/SpatialOnly/")
 
 
