@@ -6,8 +6,8 @@ from train import ModelA_FlexibleSR
 class Model_AngularOnlySR(ModelA_FlexibleSR):
     """
     Angular-Only 3D-U-Net (HR -> HR, keine räumliche Skalierung).
-    Exakt identische Architektur und Parameterzahl wie ModelA_FlexibleSR
-    (inkl. Skip-FiLM und geteiltem b0/DWI-Encoder), nur ohne 2x-Upsampling im Head.
+    Identische Architektur und Layer-Namen wie ModelA_FlexibleSR,
+    nur ohne 2x-Trilinear-Upsampling im Head.
     """
     def forward(self, x_dwi, x_b0, meta_ij, valid_mask_dwi, valid_mask_b0):
         B, N_max, _, D, H, W = x_dwi.shape
